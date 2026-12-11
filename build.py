@@ -161,6 +161,92 @@ def rev_row(rows):
     return None
 
 
+# ---------- 손익 흐름도(flows.json) ----------
+# 회사 화면의 손익 흐름 그림과 영업외손익 내역 표에 쓰는 항목. 값은 (당기 금액, 누적 금액).
+FLOW_IDS = {
+    "cogs": {"ifrs-full_CostOfSales"},
+    "gp": {"ifrs-full_GrossProfit"},
+    "sga": {"dart_TotalSellingGeneralAdministrativeExpenses"},
+    "opx": {"dart_OperatingExpenses"},
+    "pt": {"ifrs-full_ProfitLossBeforeTax"},
+    "ni": {"ifrs-full_ProfitLoss"},
+}
+FLOW_NAMES = {
+    "cogs": {"매출원가"},
+    "gp": {"매출총이익", "매출총이익(손실)", "매출총손익"},
+    "sga": {"판매비와관리비"},
+    "rnd": {"경상연구개발비"},
+    "opx": {"영업비용"},
+}
+# 영업이익과 세전이익 사이 계정(공시 계정명 그대로). 포괄손익(환산·위험회피 등)은 넣지 않는다.
+NONOP_NAMES = {"기타수익", "기타이익", "기타비용", "기타손실", "금융수익", "금융비용", "금융원가",
+               "투자수익", "투자비용", "지분법손익", "지분법이익", "지분법이익(손실)",
+               "지분법투자주식평가이익(손실)", "관계기업투자손익"}
+
+
+def _nm(r):
+    """'II. 영업비용' -> '영업비용', 공백 제거"""
+    return re.sub(r"^[IVX]+\.\s*", "", (r.get("account_nm") or "").strip()).replace(" ", "")
+
+
+def flow_items(rows):
+    pl = [r for r in rows if r.get("sj_div") in ("IS", "CIS")]
+    val = lambda r: (num(r.get("thstrm_amount")), num(r.get("thstrm_add_amount")))
+    out = {}
+    for k in ("cogs", "gp", "sga", "rnd", "opx", "pt", "ni"):
+        hit = next((r for r in pl if r.get("account_id") in FLOW_IDS.get(k, ())), None) \
+            or next((r for r in pl if _nm(r) in FLOW_NAMES.get(k, ())), None)
+        if hit:
+            out[k] = val(hit)
+    for k, fn in (("rev", rev_row), ("op", op_row), ("ow", owner_row)):
+        r = fn(rows)
+        if r:
+            out[k] = val(r)
+    nx, seen = [], set()
+    for r in pl:
+        nm = _nm(r)
+        if nm in NONOP_NAMES and nm not in seen:
+            seen.add(nm)
+            cost = re.search(r"(비용|손실|원가)$", nm) and not nm.endswith("(손실)")
+            nx.append((nm, -1 if cost else 1) + val(r))
+    out["nx"] = nx
+    return out
+
+
+def flow_for(recs, last):
+    """최근 분기 3개월 값(억원). 사업보고서 분기는 연간 - 3분기 누적."""
+    key = next((k for k, rec in recs.items() if end_of(rec.get("dt")) == (last["y"], last["m"])), None)
+    if not key or "fl" not in recs[key]:
+        return None
+    y, rc = key
+    cur = recs[key]["fl"]
+    q3 = recs.get((y, "11014"), {}).get("fl") if rc == "11011" else None
+    if rc == "11011" and not q3:
+        return None
+
+    def q(pair, prev):
+        if not pair or pair[0] is None:
+            return None
+        if rc != "11011":
+            return pair[0]
+        return None if (not prev or prev[1] is None) else pair[0] - prev[1]
+
+    f = {k: eok(q(cur.get(k), q3.get(k) if q3 else None))
+         for k in ("rev", "cogs", "gp", "sga", "rnd", "opx", "op", "pt", "ni", "ow")}
+    # 영업외손익 내역: 항목 합이 (세전이익 - 영업이익)과 0.3억원 안에서 맞을 때만 싣는다
+    f["nx"] = None
+    if f["op"] is not None and f["pt"] is not None:
+        prev = {n: (a, b) for n, s, a, b in (q3 or {}).get("nx", [])}
+        items = []
+        for nm, sign, a, b in cur.get("nx", []):
+            v = q((a, b), prev.get(nm))
+            if v and round(v / 1e8, 1) != 0:  # 0.05억원 미만은 표에서 뺀다(합계 대조는 허용 오차 안)
+                items.append({"nm": nm, "v": round(sign * v / 1e8, 1)})
+        if items and abs(sum(x["v"] for x in items) - (f["pt"] - f["op"])) <= 0.3:
+            f["nx"] = sorted(items, key=lambda x: -abs(x["v"]))
+    return f
+
+
 def collect(corps, years):
     """corp -> {(bsns_year, rc): {fs, dt, rcept, key -> (amt, add)}}"""
     codes = ",".join(c["corp"] for c in corps)
@@ -194,6 +280,7 @@ def collect(corps, years):
             if d.get("status") != "000":
                 continue
             rows = d.get("list", [])
+            rec["fl"] = flow_items(rows)
             o = owner_row(rows)
             if o:
                 rec["ow"] = (num(o.get("thstrm_amount")), num(o.get("thstrm_add_amount")))
@@ -296,7 +383,7 @@ def main():
         corps = json.load(f)["corps"]
     years = list(range(today.year - 3, today.year + 1))
     per = collect(corps, years)
-    result = []
+    result, flows = [], {}
     for c in corps:
         qs = quarters(c, per[c["corp"]])
         if not qs:
@@ -306,6 +393,9 @@ def main():
         last = qs[-1]
         base = (last["rcept"] or "")[:8]
         newer = [x for x in disc if (x["dt"] or "") > base and NEWER_RE.search(x["nm"])]
+        fl = flow_for(per[c["corp"]], last)
+        if fl:
+            flows[c["stock"]] = fl
         result.append({**{k: c[k] for k in ("name", "stock", "corp", "fye", "blog")},
                        "ttm": ttm(qs), "next": next_report(last, c["fye"]),
                        "disc": disc, "newer": newer, "q": qs[-12:]})
@@ -313,9 +403,12 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, "data.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+    with open(os.path.join(OUT, "flows.json"), "w", encoding="utf-8") as f:
+        json.dump({"asof": today.isoformat(), "flows": flows}, f, ensure_ascii=False, separators=(",", ":"))
     for name in ("index.html",):
         shutil.copy(os.path.join(ROOT, name), os.path.join(OUT, name))
-    print(f"종목 {len(result)}/{len(corps)} · 호출 {CALLS}")
+    nx_ok = sum(1 for v in flows.values() if v.get("nx"))
+    print(f"종목 {len(result)}/{len(corps)} · 흐름도 {len(flows)} · 영업외 내역 {nx_ok} · 호출 {CALLS}")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
