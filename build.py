@@ -173,6 +173,28 @@ def cf_row(rows):
         or next((r for r in cf if re.sub(r"^[IVXⅠ-Ⅹ]+\.\s*", "", (r.get("account_nm") or "").strip()).replace(" ", "") in CF_NAMES), None)
 
 
+# 재무상태표 3계정(분기 말 잔액). 같은 계정 ID끼리만 비교하도록 ID와 공시 계정명을 함께 싣는다(Q34 규칙 1·2·5).
+BS_IDS = {
+    "ar": ["ifrs-full_TradeAndOtherCurrentReceivables", "ifrs-full_CurrentTradeReceivables",
+           "dart_ShortTermTradeReceivable", "ifrs-full_TradeReceivables"],
+    "inv": ["ifrs-full_Inventories", "ifrs-full_InventoriesTotal"],
+    "cash": ["ifrs-full_CashAndCashEquivalents"],
+}
+
+
+def bs_items(rows):
+    bs = [r for r in rows if r.get("sj_div") == "BS"]
+    out = {}
+    for k, ids in BS_IDS.items():
+        for i in ids:  # 앞에 있는 ID 가 먼저. 비유동·장기 계정은 쓰지 않고, 채권은 이름에 매출채권·수취채권이 있는 것만
+            r = next((r for r in bs if r.get("account_id") == i and not re.search(r"(비유동|장기)", r.get("account_nm") or "")
+                      and (k != "ar" or re.search(r"(매출채권|수취채권)", r.get("account_nm") or ""))), None)
+            if r and num(r.get("thstrm_amount")) is not None:
+                out[k] = (num(r.get("thstrm_amount")), i.split("_", 1)[1], re.sub(r"\s+", " ", (r.get("account_nm") or "").strip()))
+                break
+    return out
+
+
 # ---------- 손익 흐름도(flows.json) ----------
 # 회사 화면의 손익 흐름 그림과 영업외손익 내역 표에 쓰는 항목. 값은 (당기 금액, 누적 금액).
 FLOW_IDS = {
@@ -293,6 +315,7 @@ def collect(corps, years):
                 continue
             rows = d.get("list", [])
             rec["fl"] = flow_items(rows)
+            rec["bs"] = bs_items(rows)
             cr = cf_row(rows)
             if cr:
                 rec["cf"] = num(cr.get("thstrm_amount"))
@@ -319,7 +342,7 @@ def quarters(c, recs):
         if not end:
             continue
         q = {"y": end[0], "m": end[1], "fqn": RC_FQN[rc], "rcept": rec["rcept"],
-             "fs": "연결" if rec["fs"] == "CFS" else "별도"}
+             "fs": "연결" if rec["fs"] == "CFS" else "별도", "bs": rec.get("bs", {})}
         for k in ("rv", "op", "ni", "pt", "ow"):
             v = rec.get(k)
             if rc != "11011":
@@ -347,6 +370,10 @@ def quarters(c, recs):
                "rcept": q["rcept"], "fs": q["fs"]}
         for k in ("rv", "op", "ni", "pt", "ow", "cf"):
             row[k] = eok(q[k])
+        for k, (v, i, nm) in q.get("bs", {}).items():
+            row[k] = eok(v)
+            if k != "cash":
+                row[k + "I"], row[k + "N"] = i, nm
         qs.append(row)
     idx = {(q["y"], q["m"]): q for q in qs}
     for q in qs:
@@ -421,7 +448,7 @@ def main():
         fl = flow_for(per[c["corp"]], last)
         if fl:
             flows[c["stock"]] = fl
-        result.append({**{k: c[k] for k in ("name", "stock", "corp", "fye", "blog")},
+        result.append({**{k: c[k] for k in ("name", "stock", "corp", "fye", "blog")}, "skip": c.get("skip", []),
                        "ttm": ttm(qs), "next": next_report(last, c["fye"]),
                        "disc": disc, "newer": newer, "q": qs[-12:]})
     data = {"asof": today.isoformat(), "updated": now.strftime("%Y-%m-%d %H:%M"), "corps": result}

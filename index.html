@@ -287,9 +287,25 @@ a.ar:hover{background:var(--surface)}
   .poster:not(.exporting) .ph .bm{display:none}
 }
 @media (max-width:380px){.qt th,.qt td{padding:7px 3px}}
+/* v0.9.2 매출채권·재고·현금 카드, 공시 기한 */
+.wcg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.wc{border:1px solid var(--hairline);border-radius:var(--r-card);padding:12px 14px;min-width:0}
+.wn{font-size:13px;color:var(--text-mute)}
+.wv{font-size:24px;font-weight:700;letter-spacing:-.5px;margin-top:2px;color:var(--text)}.wv small{font-size:13px;font-weight:400;color:var(--text-mute);margin-left:3px}
+.wcmp,.wd{font-size:13px;color:var(--text-mute);margin-top:4px;line-height:1.5}.wd b{color:var(--text)}
+.sp{display:block;width:100%;height:auto;margin-top:10px}.spl{font-size:11px;color:var(--text-mute);margin-top:2px}
+.cr{display:grid;grid-template-columns:150px 1fr;gap:14px;padding:12px 0;border-top:1px solid var(--hairline)}
+.blk .lead+.cr{border-top:0}
+.cd b{display:block;font-size:16px;color:var(--text)}.cd span{font-size:13px;color:var(--indigo);font-weight:600}
+.ck{font-size:13px;color:var(--text-mute);margin-bottom:6px}
+.cc{display:flex;flex-wrap:wrap;gap:6px}
+.cc a{font-size:13px;text-decoration:none;border:1px solid var(--hairline);border-radius:4px;padding:3px 8px;display:inline-flex;align-items:center;gap:5px}
+.cc a:hover{border-color:var(--text)}
+.cc .nd{width:6px;height:6px;border-radius:50%;background:var(--indigo);display:inline-block}
+@media (max-width:640px){.wcg{grid-template-columns:1fr}.spl{font-size:12px}.cr{grid-template-columns:1fr;gap:6px}.cd b{display:inline;margin-right:8px}}
 </style></head><body>
 <div class="wrap">
-  <div class="brand"><i></i>투자하는 베어곰 · 실적 현황판 (v0.9.1)</div>
+  <div class="brand"><i></i>투자하는 베어곰 · 실적 현황판 (v0.9.2)</div>
   <main id="app"></main>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
@@ -482,6 +498,33 @@ function mountCf(c){
   cc._draw=draw;draw();
 }
 
+/* ---------- v0.9.2 매출채권·재고자산·현금. Q34 규칙: 같은 계정 ID끼리만 비교, 기준 10억원 미만은 증감률·회전일수 안 씀, 업종 예외는 corps.json skip ---------- */
+function ttmRv(c,i){if(i<3)return null;const s=c.q.slice(i-3,i+1);for(let k=1;k<4;k++)if(qkey(s[k])-qkey(s[k-1])!==3)return null;if(s.some(x=>x.rv==null||x.rv<=0))return null;return s.reduce((t,x)=>t+x.rv,0);}
+function wcHtml(c){
+  const q=c.q,i=q.length-1,L=q[i],j=q.findIndex(x=>x.y===L.y-1&&x.m===L.m),P=j>=0?q[j]:null,skip=c.skip||[];
+  const days=(k,ix)=>{const x=q[ix],t=ttmRv(c,ix);return x&&x[k]!=null&&x[k]>=10&&t?x[k]/t*365:null;};
+  const spark=k=>{const v=q.map(x=>x[k]!=null&&(k==="cash"||x[k+"I"]===L[k+"I"])?x[k]:null),vv=v.filter(x=>x!=null);if(vv.length<2)return"";
+    const mn=Math.min(...vv),mx=Math.max(...vv),W=240,H=40,X=ix=>ix/(v.length-1)*(W-8)+4,Y=x=>H-5-(x-mn)/((mx-mn)||1)*(H-10);let d="",pen=false;
+    v.forEach((x,ix)=>{if(x==null){pen=false;return;}d+=(pen?"L":"M")+X(ix).toFixed(1)+","+Y(x).toFixed(1);pen=true;});
+    return`<svg class="sp" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="${tok("--hairline-hi")}" stroke-width="1.6" stroke-linejoin="round"/><circle cx="${X(v.length-1)}" cy="${Y(v[v.length-1])}" r="3.5" fill="${tok("--indigo")}"/></svg><div class="spl">${qlab(q[0])}~${qlab(L)} 분기 말 잔액${v.some(x=>x==null)?" · 계정 범위가 다른 분기는 비움":""}</div>`;};
+  const card=k=>{
+    if(skip.includes(k)||L[k]==null)return"";
+    const name=k==="cash"?"현금및현금성자산":L[k+"N"],same=!!P&&P[k]!=null&&(k==="cash"||P[k+"I"]===L[k+"I"]);
+    let cmp;
+    if(!P||P[k]==null)cmp="작년 같은 분기 자료 없음";
+    else if(!same)cmp="작년 같은 분기와 계정 범위가 달라 비교하지 않음";
+    else if(P[k]<10)cmp=`작년 같은 분기 ${f1(P[k])}억원 · 기준 10억원 미만이라 증감률은 쓰지 않음`;
+    else{const r=(L[k]/P[k]-1)*100;cmp=`작년 같은 분기 ${f1(P[k])}억원 <span class="${r>=0?"up":"down"} nw">${r>=0?"▲":"▼"}${Math.abs(r).toFixed(1)}%</span>`;}
+    let dl="";
+    if(k!=="cash"){const d=days(k,i);if(d!=null){const pd=same?days(k,j):null;dl=`<div class="wd">회전일수 <b>${Math.round(d)}일</b>${pd!=null?` · 작년 같은 분기 ${Math.round(pd)}일 <span class="nw">(${d>=pd?"▲":"▼"}${Math.abs(Math.round(d)-Math.round(pd))}일)</span>`:""}</div>`;}}
+    return`<div class="wc"><div class="wn">${esc(name)}</div><div class="wv">${f1(L[k])}<small>억원</small></div><div class="wcmp">${cmp}</div>${dl}${spark(k)}</div>`;};
+  const cards=["ar","inv","cash"].map(card).filter(Boolean);if(!cards.length)return"";
+  const sk=skip.includes("ar")?" 벤처캐피탈은 업종 특성상 매출채권·재고자산을 싣지 않습니다.":skip.includes("inv")?" 재고자산은 공시하지 않은 분기가 많아 싣지 않습니다.":"";
+  return`<section class="sec wcx" aria-labelledby="wch"><h3 id="wch">매출채권 · 재고자산 · 현금</h3><p class="lead">${qlab(L)}${L.fq?` (회계 ${L.fq})`:""} 분기 말 잔액. 계정명은 공시 그대로입니다.</p>
+    <div class="wcg">${cards.join("")}</div>
+    <p class="hnote">회전일수 = 분기 말 잔액 ÷ 최근 4개 분기 매출 합 × 365(재고자산도 매출 기준). 같은 계정끼리만 비교하고, 기준 금액이 10억원 미만이면 증감률과 회전일수를 쓰지 않습니다.${sk}</p></section>`;
+}
+
 function detailsHtml(c){
   if(!D.asof)return"";TODAY=new Date(D.asof+"T00:00:00");
   c.niKey=c.q.some(x=>x.ow!=null&&x.ni!=null&&Math.abs(x.ow-x.ni)>=.05)?"ow":"ni";
@@ -500,6 +543,7 @@ function detailsHtml(c){
       <div class="hc" tabindex="0" role="img"></div><p class="hnote"></p></div>
   </section>
   ${cfHtml(c)}
+  ${wcHtml(c)}
   <div class="grid2">
   <section class="sec" aria-labelledby="h3s"><h3 id="h3s">분기 표</h3><p class="lead">단위 억원. 맨 아래 줄을 누르면 그 분기 공시 원문이 열립니다.</p>${qt}<button type="button" class="more" data-more="qt" data-lab="전체 ${s.length}개 분기 보기" aria-expanded="false">전체 ${s.length}개 분기 보기</button></section>
   <section class="sec facts" aria-labelledby="h2s"><h3 id="h2s">다음 보고서와 최근 공시</h3>
@@ -701,6 +745,22 @@ function heatHtml(){
     <div class="src">자료: DART 정기보고서. 분기는 3개월 값, 4분기는 연간에서 3분기 누적을 빼 계산. 빈 칸은 아직 공시 전이거나, 비교할 작년 분기가 없거나, 매출(영업수익)이 0 이하인 분기. 9월 결산인 한스바이오메드는 달력 분기에 맞췄습니다.</div></section>`;
 }
 
+/* ---------- v0.9.2 다음 정기보고서 법정 기한 (예정일 아님) ---------- */
+function calHtml(){
+  const T=new Date(D.asof+"T00:00:00"),pd=s=>{const[a,b,d]=s.split(".").map(Number);return new Date(2000+a,b-1,d);};
+  const g=new Map();D.corps.forEach(c=>{if(!c.next||!c.next.due)return;const k=c.next.due+"|"+c.next.kind;if(!g.has(k))g.set(k,[]);g.get(k).push(c);});
+  if(!g.size)return"";
+  const rows=[...g.entries()].sort((a,b)=>pd(a[0].split("|")[0])-pd(b[0].split("|")[0])).map(([k,cs])=>{
+    const[due,kind]=k.split("|"),dt=pd(due),dd=Math.round((dt-T)/864e5),dl=dd===0?"D-day":dd>0?`D-${dd}`:"기한 지남";
+    const qs=[...new Set(cs.map(c=>c.next.q))].join(", ");
+    return`<div class="cr"><div class="cd"><b>${dt.getFullYear()!==T.getFullYear()?dt.getFullYear()+"년 ":""}${dt.getMonth()+1}월 ${dt.getDate()}일</b><span>${dl}</span></div>
+      <div class="cb"><div class="ck">${qs} ${kind} · ${cs.length}곳</div><div class="cc">${cs.map(c=>`<a href="#/${c.stock}">${esc(c.name)}${c.newer&&c.newer.length?`<i class="nd" title="정기보고서 뒤 실적 공시 있음"></i>`:""}</a>`).join("")}</div></div></div>`;}).join("");
+  const nn=D.corps.filter(c=>c.newer&&c.newer.length).length;
+  return`<section class="blk" aria-labelledby="clh"><h2 id="clh">다음 정기보고서 제출 기한</h2>
+    <p class="lead">법정 제출 기한입니다. 예정일이 아니며 회사가 더 일찍 낼 수 있고, 그 전에 잠정실적 공시가 먼저 나오기도 합니다.${nn?` 보라 점은 정기보고서 뒤 실적 공시가 이미 나온 곳(${nn}곳)입니다.`:""}</p>${rows}
+    <div class="src">기한 계산: 분기·반기보고서는 분기 말부터 45일, 사업보고서는 사업연도 말부터 90일. 기준일 ${D.asof}.</div></section>`;
+}
+
 /* ---------- 화면: 시즌 첫 화면 ---------- */
 function viewHome(){
   const ms=D.corps.map(model);
@@ -719,7 +779,7 @@ function viewHome(){
     <h1 id="st">${sq}<br><em>순이익률</em> 순위</h1><p class="dek">매출 대비 순이익 비율(지배주주 기준). 흑자 ${pos}곳, 적자 ${ok.length-pos}곳.</p>
     <div class="rank">${rows}</div>
     <div class="src">자료: DART 분기보고서 연결 손익계산서, 3개월 기준. 순이익률 = 지배주주 순이익(비지배지분이 없으면 순이익) ÷ 매출. 미래에셋벤처투자는 영업수익이 마이너스라 제외.</div></section>
-  ${arrowHtml()}${heatHtml()}
+  ${arrowHtml()}${heatHtml()}${calHtml()}
   <div class="feedh"><h2>종목별</h2><span>종목을 누르면 손익계산서 그림</span></div>
   <div class="grid">${cards}</div><div class="list">${ms.map(m=>{const L=m.L,P=L.prev||{},o=chg(L.op,P.op);return`<a class="li" href="#/${m.c.stock}"><span class="l1"><b>${esc(m.c.name)}</b>${m.c.newer&&m.c.newer.length?`<i class="nd" title="새 공시"></i>`:""}</span><span class="lv${L.op<0?" neg":""}">${f1(L.op)}억</span><span class="l2">${String(L.y).slice(2)}년 ${qn(L.m)}Q${L.fq?` (회계 ${L.fq.slice(2)})`:""} · 영업이익</span><span class="ld ${o.c}">${o.t}</span></a>`;}).join("")}</div>`;
   const hw=document.querySelector(".hmw");if(hw){requestAnimationFrame(()=>{hw.scrollLeft=hw.scrollWidth;});
