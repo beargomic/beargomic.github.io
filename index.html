@@ -465,14 +465,15 @@ function sankey(m,w,unit){
     g+=`<path class="lk" style="animation-delay:${i*40}ms" d="M${x0},${y0}C${xm},${y0} ${xm},${y1} ${x1},${y1}L${x1},${y1+h}C${xm},${y1+h} ${xm},${y0+h} ${x0},${y0+h}Z" fill="${lcol[kind]}"/>`;});
   const fmt=v=>unit==="100"?`${w1(P100(m,v))}%`:`${f1(v)}억`;
   /* 옆에 붙는 라벨(왼쪽 끝·끝마디)은 같은 열에서 서로 36px 이상 띄운다 */
-  N.forEach(n=>{n.term=!K.some(k=>k.s===n.id);n.side=n.col===0||n.term;n.ly=n.y+n.hp/2;});
-  for(let i=0;i<cols;i++){const s=N.filter(n=>n.col===i&&n.side).sort((a,b)=>a.ly-b.ly);for(let j=1;j<s.length;j++)if(s[j].ly-s[j-1].ly<36)s[j].ly=s[j-1].ly+36;}
+  /* 라벨 자리: 첫 열과 들어오는 선이 없는 마디(영업외이익·비지배지분 손실 등)는 왼쪽, 끝마디는 오른쪽, 나머지는 위 */
+  N.forEach(n=>{n.term=!K.some(k=>k.s===n.id);n.src=n.col>0&&!K.some(k=>k.t===n.id);n.pos=n.col===0||n.src?"L":n.term?"R":"T";n.ly=n.y+n.hp/2;});
+  for(let i=0;i<cols;i++)for(const p of ["L","R"]){const s=N.filter(n=>n.col===i&&n.pos===p).sort((a,b)=>a.ly-b.ly);for(let j=1;j<s.length;j++)if(s[j].ly-s[j-1].ly<36)s[j].ly=s[j-1].ly+36;}
   N.forEach(n=>{g+=`<rect x="${n.x}" y="${n.y}" width="${nw}" height="${n.hp}" rx="2" fill="${col[n.kind]}"/>`;
-    if(compact){const no=N.indexOf(n)+1;const tx=n.term?n.x+nw+4:n.col===0?n.x+nw+4:n.x+nw/2,ty=n.term||n.col===0?n.ly+4:n.y-6;
-      g+=`<text class="v" style="font-size:11px" x="${tx}" y="${ty}" text-anchor="${n.term||n.col===0?"start":"middle"}">${no}</text>`;return;}
+    if(compact){const no=N.indexOf(n)+1;const tx=n.src?n.x-4:n.pos!=="T"?n.x+nw+4:n.x+nw/2,ty=n.pos!=="T"?n.ly+4:n.y-6;
+      g+=`<text class="v" style="font-size:11px" x="${tx}" y="${ty}" text-anchor="${n.src?"end":n.pos!=="T"?"start":"middle"}">${no}</text>`;return;}
     const vcls=`v${n.kind==="loss"?" neg":n.kind==="keep"?" keep":""}`;
-    if(n.col===0){g+=`<text x="${n.x-10}" y="${n.ly-3}" text-anchor="end">${n.label}</text><text class="${vcls}" x="${n.x-10}" y="${n.ly+14}" text-anchor="end">${fmt(n.h)}</text>`;}
-    else if(n.term){if(Math.abs(n.ly-(n.y+n.hp/2))>2)g+=`<line x1="${n.x+nw+1}" x2="${n.x+nw+6}" y1="${n.y+n.hp/2}" y2="${n.ly}" stroke="rgba(255,255,255,.35)"/>`;
+    if(n.pos==="L"){if(n.src&&Math.abs(n.ly-(n.y+n.hp/2))>2)g+=`<line x1="${n.x-1}" x2="${n.x-6}" y1="${n.y+n.hp/2}" y2="${n.ly}" stroke="rgba(255,255,255,.35)"/>`;g+=`<text x="${n.x-10}" y="${n.ly-3}" text-anchor="end">${n.label}</text><text class="${vcls}" x="${n.x-10}" y="${n.ly+14}" text-anchor="end">${fmt(n.h)}</text>`;}
+    else if(n.pos==="R"){if(Math.abs(n.ly-(n.y+n.hp/2))>2)g+=`<line x1="${n.x+nw+1}" x2="${n.x+nw+6}" y1="${n.y+n.hp/2}" y2="${n.ly}" stroke="rgba(255,255,255,.35)"/>`;
       g+=`<text x="${n.x+nw+8}" y="${n.ly-3}">${n.label}</text><text class="${vcls}" x="${n.x+nw+8}" y="${n.ly+14}">${fmt(n.h)}</text>`;}
     else{g+=`<text x="${n.x+nw/2}" y="${n.y-22}" text-anchor="middle">${n.label}</text><text class="${vcls}" x="${n.x+nw/2}" y="${n.y-6}" text-anchor="middle">${fmt(n.h)}</text>`;}
   });
