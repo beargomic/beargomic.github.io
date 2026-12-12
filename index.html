@@ -517,10 +517,10 @@ function viewDetail(code){
     <p class="dek">매출 ${f1(L.rv)}억원 <span class="${r.c} nw">${r.t}</span> · 영업이익 ${f1(L.op)}억원 <span class="${o.c} nw">${o.t}</span> <span class="nw">(작년 같은 분기 대비)</span></p>
     <div class="sk" id="sk"></div><div class="plg" id="plg"></div>
     <div class="pf"><span>자료: DART 분기보고서 ${L.fs||"연결"} 손익계산서, 3개월 기준. 단위 <span id="u">억원</span></span><span class="nw">beargomic.github.io</span></div></article>
-  <div class="bar2"><div class="mode" role="group" aria-label="단위"><button type="button" data-u="eok" aria-pressed="${ST.unit==="eok"}">억원</button><button type="button" data-u="100" aria-pressed="${ST.unit==="100"}">매출 대비 %</button></div>
+  <div class="bar2">${m.ok?`<div class="mode" role="group" aria-label="단위"><button type="button" data-u="eok" aria-pressed="${ST.unit==="eok"}">억원</button><button type="button" data-u="100" aria-pressed="${ST.unit==="100"}">매출 대비 %</button></div>`:"<span></span>"}
     <div style="display:flex;gap:8px;flex-wrap:wrap">${c.blog?`<a class="btn" target="_blank" rel="noopener" href="https://blog.naver.com/beargomic/${c.blog}">베어곰 분석 글</a>`:""}<button type="button" class="btn pri" id="save">이미지로 저장</button></div></div>
   ${nxTable(c)}
-  <p class="small" style="color:var(--text-mute);font-size:13px;line-height:1.6">왼쪽 매출에서 매출원가, 판관비, 영업외손익, 법인세를 차례로 뺀 것이 오른쪽 끝 순이익입니다. 보라색은 이익, 빨간색은 손실. 숫자는 DART 공시 기준이고 투자 권유가 아닙니다.</p>
+  ${m.ok?`<p class="small" style="color:var(--text-mute);font-size:13px;line-height:1.6">왼쪽 매출에서 매출원가, 판관비, 영업외손익, 법인세를 차례로 뺀 것이 오른쪽 끝 순이익입니다. 보라색은 이익, 빨간색은 손실. 숫자는 DART 공시 기준이고 투자 권유가 아닙니다.</p>`:""}
   ${V6.detailsHtml(c)}`;
   const draw=()=>{const box=document.getElementById("sk");if(!box)return;
     if(!m.ok){box.innerHTML=`<p style="color:var(--on-ink-body);font-size:14px">벤처캐피탈은 투자자산 평가손익이 영업수익에 들어가서 이 그림으로 보여 주지 않습니다. 영업이익 ${f1(L.op)}억원, 순이익 ${f1(L.ni)}억원.</p>`;return;}
