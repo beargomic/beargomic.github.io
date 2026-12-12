@@ -438,17 +438,23 @@ function graph(m){
         let left=op;[["NO",outN],["TX",outT]].forEach(([id,v])=>{if(v<=0)return;const a=Math.min(left,v);ln("OP",id,a);left-=a;if(v-a>0)ln("LS",id,v-a);});
       }
     }
-  }else{ /* 영업적자: 매출과 적자가 함께 비용을 메운다 */
-    add("R","매출",0,"rev",R);add("LS","영업손실",0,"loss",-op);
-    const costs=[];if(m.C!=null)costs.push(["매출원가",m.C]);m.parts.forEach(p=>costs.push(p));
-    costs.forEach((p,i)=>add("X"+i,p[0],1,"spend",p[1]));
-    let left=R;costs.forEach((p,i)=>{const a=Math.min(left,p[1]);ln("R","X"+i,a);left-=a;if(p[1]-a>.05)ln("LS","X"+i,p[1]-a);});
+  }else{ /* 영업적자: 왼쪽은 들어온 돈(매출, 영업외이익, 순손실), 오른쪽은 나간 돈(매출원가, 판관비, 영업외손실, 법인세). 위에서부터 차례로 채운다 */
+    const uses=[];if(m.C!=null)uses.push(["C","매출원가",m.C,"spend"]);m.parts.forEach((p,i)=>uses.push(["X"+i,p[0],p[1],"spend"]));
+    const srcs=[["R","매출",R,"rev"]];
+    if(m.nonop!=null&&m.ni!=null){
+      if(m.nonop<0)uses.push(["NO","영업외손실",-m.nonop,"spend"]);else if(m.nonop>0)srcs.push(["NG","영업외이익",m.nonop,"gain"]);
+      if(m.tax<0)uses.push(["TX","법인세",-m.tax,"spend"]);else if(m.tax>0)srcs.push(["TG","법인세수익",m.tax,"gain"]);
+      if(m.ni<0)srcs.push(["LS",m.useOw?"순손실(연결)":"순손실",-m.ni,"loss"]);else if(m.ni>0)uses.push(["NI","순이익",m.ni,"keep"]);
+    }else srcs.push(["LS","영업손실",-op,"loss"]);
+    srcs.forEach(s=>add(s[0],s[1],0,s[3],s[2]));uses.forEach(u=>add(u[0],u[1],1,u[3],u[2]));
+    let si=0,sl=srcs[0][2];
+    uses.forEach(u=>{let need=u[2];while(need>.05&&si<srcs.length){const a=Math.min(sl,need);ln(srcs[si][0],u[0],a);need-=a;sl-=a;if(sl<=.05){si++;sl=si<srcs.length?srcs[si][2]:0;}}});
   }
   return{N,K};
 }
 function sankey(m,w,unit){
   const {N,K}=graph(m);const compact=w<600;
-  const cols=Math.max(...N.map(n=>n.col))+1,nw=compact?8:12,Lm=compact?4:104,Rm=compact?16:150,top=compact?22:46,gap=compact?14:16;
+  const cols=Math.max(...N.map(n=>n.col))+1,nw=compact?8:12,Lm=compact?4:104,Rm=compact?26:150,top=compact?22:46,gap=compact?14:16;
   N.forEach(n=>{n.in=K.filter(k=>k.t===n.id).reduce((t,k)=>t+k.v,0);n.out=K.filter(k=>k.s===n.id).reduce((t,k)=>t+k.v,0);n.h=Math.max(n.v,n.in,n.out);});
   const byCol=[...Array(cols)].map((_,i)=>N.filter(n=>n.col===i));
   const maxTot=Math.max(...byCol.map(cs=>cs.reduce((t,n)=>t+n.h,0))),maxCnt=Math.max(...byCol.map(cs=>cs.length));
