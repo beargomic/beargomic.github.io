@@ -209,10 +209,12 @@ a.ar:hover{background:var(--surface)}
 .ar .t{position:relative;height:20px}
 .ar.ax .t{height:16px}
 .ar.ax .tl{position:absolute;top:0;font-size:11px;color:var(--text-mute);transform:translateX(-50%);white-space:nowrap}
+.ar.ax .tl:first-child{transform:none}.ar.ax .tl:last-child{transform:translateX(-100%)}
 .ar .g{position:absolute;top:0;bottom:0;width:1px;background:var(--hairline)}
 .ar .g.z{background:var(--hairline-hi)}
 .ar .ln{position:absolute;top:50%;height:2px;margin-top:-1px;background:currentColor}
 .ar .st{position:absolute;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--canvas);border:2px solid var(--hairline-hi)}
+.ar .cut{position:absolute;left:-2px;top:3px;bottom:3px;width:5px;background:var(--canvas);border-left:2px solid var(--hairline-hi);border-right:2px solid var(--hairline-hi);transform:skewX(-20deg)}
 .ar .hd{position:absolute;top:50%;width:0;height:0;margin-top:-5px;border-top:5px solid transparent;border-bottom:5px solid transparent}
 .ar .hd.r{border-left:9px solid currentColor;margin-left:-9px}
 .ar .hd.l{border-right:9px solid currentColor}
@@ -229,6 +231,8 @@ a.ar:hover{background:var(--surface)}
 .hm td{position:relative;height:28px;min-width:44px;text-align:center;border-radius:3px;color:var(--text);font-weight:600;white-space:nowrap}
 .hm td.on{color:#fff}
 .hm td.na{background:var(--surface)}
+.hm td[data-t]{cursor:pointer}.hm td.pick{box-shadow:inset 0 0 0 2px var(--text)}
+.hmr{font-size:13px;color:var(--text);margin:8px 0 0;min-height:20px}
 .hlg{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--text-mute);margin-top:10px}
 .hlg i{display:inline-block;width:22px;height:12px;border-radius:2px}
 .cfx .cfr{font-size:13px;color:var(--text-mute);min-height:20px;margin:0 0 6px}
@@ -241,10 +245,10 @@ a.ar:hover{background:var(--surface)}
 .cfc text.selq{fill:var(--text);font-weight:var(--w-strong)}
 @media (max-width:860px){
   .blk{padding:16px 16px 14px}
-  .ar{grid-template-columns:76px 1fr 92px;gap:8px;font-size:12px}
-  .ar .v b{font-size:13px}
-  .ar .v .dl{display:block;margin-left:0}
-  .ar.ax .tl.mn{display:none}
+  .ar{grid-template-columns:1fr auto;grid-template-areas:"n v" "t t";gap:2px 8px;font-size:13px;padding:6px 4px}
+  .ar .n{grid-area:n}.ar .v{grid-area:v}.ar .t{grid-area:t;height:18px}
+  .ar.ax{grid-template-areas:"t t";padding-bottom:0}.ar.ax>span:not(.t){display:none}
+  .ar .v small{display:inline;margin-left:6px}
 }
 </style></head><body>
 <div class="wrap">
@@ -598,15 +602,17 @@ function arrowHtml(){
   const rows=D.corps.map(c=>{const L=last(c),P=L.prev||{};return{c,a:mgOf(P.op,P.rv),b:mgOf(L.op,L.rv)};}).filter(r=>r.a!=null&&r.b!=null).sort((x,y)=>y.b-x.b);
   if(!rows.length)return"";
   const na=D.corps.filter(c=>!rows.some(r=>r.c===c)).map(c=>c.name);
-  const tk=niceTicks(Math.min(0,...rows.flatMap(r=>[r.a,r.b])),Math.max(0,...rows.flatMap(r=>[r.a,r.b]))),lo=tk[0],hi=tk[tk.length-1],X=v=>(v-lo)/(hi-lo)*100;
+  const minB=Math.min(0,...rows.map(r=>r.b)),thr=minB-15,dom=rows.flatMap(r=>[r.b,...(r.a>=thr?[r.a]:[])]);
+  const tk=niceTicks(Math.min(0,...dom),Math.max(0,...dom,...rows.map(r=>r.a))),lo=tk[0],hi=tk[tk.length-1],X=v=>(Math.max(v,lo)-lo)/(hi-lo)*100;
   const grid=tk.map(t=>`<span class="g${t===0?" z":""}" style="left:${X(t)}%"></span>`).join("");
   const up=rows.filter(r=>r.b>r.a).length,dn=rows.filter(r=>r.b<r.a).length;
   const body=rows.map(r=>{const u=r.b>=r.a,cl=u?"up-t":"down-t",d=Math.abs(r.b-r.a);
     const arrow=d<.3?"":`<span class="ln ${cl}" style="left:${Math.min(X(r.a),X(r.b))}%;width:${Math.abs(X(r.b)-X(r.a))}%"></span><span class="hd ${u?"r":"l"} ${cl}" style="left:${X(r.b)}%"></span>`;
-    return`<a class="ar" href="#/${r.c.stock}"><span class="n">${esc(r.c.name)}</span><span class="t">${grid}${arrow}<span class="st" style="left:${X(r.a)}%"></span></span><span class="v"><b class="${r.b<0?"neg":""}">${r.b.toFixed(1)}%</b><span class="dl ${cl}">${u?"▲":"▼"}${d.toFixed(1)}%p</span><small>작년 ${r.a.toFixed(1)}%</small></span></a>`;}).join("");
+    const st=r.a<lo?`<span class="cut"></span>`:`<span class="st" style="left:${X(r.a)}%"></span>`;
+    return`<a class="ar" href="#/${r.c.stock}"><span class="n">${esc(r.c.name)}</span><span class="t">${grid}${arrow}${st}</span><span class="v"><b class="${r.b<0?"neg":""}">${r.b.toFixed(1)}%</b><span class="dl ${cl}">${u?"▲":"▼"}${d.toFixed(1)}%p</span><small>작년 ${r.a.toFixed(1)}%</small></span></a>`;}).join("");
   const ax=`<div class="ar ax" aria-hidden="true"><span></span><span class="t">${tk.map(t=>`<span class="tl${t===0||t===lo||(t===hi&&X(hi)-X(0)>=25)?"":" mn"}" style="left:${X(t)}%">${t}%</span>`).join("")}</span><span></span></div>`;
   return`<section class="blk" aria-labelledby="arh"><h2 id="arh">영업이익률, 작년 같은 분기와 비교</h2>
-    <p class="lead">오른 곳 ${up}곳, 내린 곳 ${dn}곳. 동그라미가 작년 같은 분기, 화살표 끝이 최근 분기입니다.</p>
+    <p class="lead">오른 곳 ${up}곳, 내린 곳 ${dn}곳. 동그라미가 작년 같은 분기, 화살표 끝이 최근 분기입니다.${rows.some(r=>r.a<lo)?` 작년 값이 ${lo}%보다 낮은 곳은 왼쪽 끝을 끊어 그렸습니다.`:""}</p>
     ${ax}${body}
     <div class="src">영업이익률 = 영업이익 ÷ 매출, 분기 3개월 기준. 최근 분기 영업이익률 순서.${na.length?` ${na.map(esc).join(", ")}는 매출(영업수익)이 0 이하인 분기가 있어 빼습니다.`:""}</div></section>`;
 }
@@ -619,14 +625,15 @@ function heatHtml(){
   const cell=(c,x)=>{const p=yoyRv(x);
     if(p==null)return`<td class="na" title="${esc(c.name)} ${x?qkLab(qk(x))+" 비교 안 함":"자료 없음"}"><span class="sr">없음</span></td>`;
     const h=heatBg(p),a=Math.abs(p),txt=a<.5?"0":(p>0?"▲":"▼")+(a>=999.5?"999+":Math.round(a));
-    return`<td class="${h.on?"on":""}" style="background:${h.bg}" title="${esc(c.name)} ${qkLab(qk(x))} 매출 ${f1(x.rv)}억원, 작년 같은 분기 ${f1(x.prev.rv)}억원 (${p>=0?"▲":"▼"}${a.toFixed(1)}%)">${txt}</td>`;};
+    return`<td class="${h.on?"on":""}" style="background:${h.bg}" data-t="${esc(c.name)} ${qkLab(qk(x))} 매출 ${f1(x.rv)}억원, 작년 같은 분기 ${f1(x.prev.rv)}억원 (${p>=0?"▲":"▼"}${a.toFixed(1)}%)">${txt}</td>`;};
   const body=D.corps.map(c=>{const by=new Map(c.q.map(x=>[qk(x),x]));return`<tr><th scope="row"><a href="#/${c.stock}">${esc(c.name)}</a></th>${keys.map(k=>cell(c,by.get(k))).join("")}</tr>`;}).join("");
   const lat=D.corps.map(c=>yoyRv(last(c))).filter(v=>v!=null),up=lat.filter(v=>v>0).length,dn=lat.filter(v=>v<0).length;
   const sw=[-50,-25,25,50].map(p=>`<i style="background:${heatBg(p).bg}"></i>`);
   return`<section class="blk" aria-labelledby="hmh"><h2 id="hmh">분기 매출, 작년 같은 분기 대비 증감률</h2>
-    <p class="lead">최근 분기 매출이 작년보다 늘어난 곳 ${up}곳, 줄어든 곳 ${dn}곳. 숫자는 %, PC에서는 칸에 마우스를 올리면 매출 금액이 나옵니다.</p>
+    <p class="lead">최근 분기 매출이 작년보다 늘어난 곳 ${up}곳, 줄어든 곳 ${dn}곳. 숫자는 %.</p>
     <div class="hmw" tabindex="0" role="region" aria-label="분기 매출 증감률 표, 가로로 밀어 볼 수 있음"><table class="hm"><caption class="sr">종목별 분기 매출의 작년 같은 분기 대비 증감률(%)</caption>
     <thead><tr><th scope="col">종목</th>${keys.map(k=>`<th scope="col" class="${k===lastK?"last":""}">${qkLab(k)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>
+    <p class="hmr" aria-live="polite">칸을 누르면 여기에 매출 금액이 나옵니다.</p>
     <div class="hlg" aria-hidden="true"><span>감소</span>${sw[0]}${sw[1]}<span>0</span>${sw[2]}${sw[3]}<span>증가 (±50% 이상은 같은 진하기)</span></div>
     <div class="src">자료: DART 정기보고서. 분기는 3개월 값, 4분기는 연간에서 3분기 누적을 빼 계산. 빈 칸은 아직 공시 전이거나, 비교할 작년 분기가 없거나, 매출(영업수익)이 0 이하인 분기. 9월 결산인 한스바이오메드는 달력 분기에 맞췄습니다.</div></section>`;
 }
@@ -652,7 +659,8 @@ function viewHome(){
   ${arrowHtml()}${heatHtml()}
   <div class="feedh"><h2>종목별</h2><span>종목을 누르면 손익계산서 그림</span></div>
   <div class="grid">${cards}</div>`;
-  const hw=document.querySelector(".hmw");if(hw)requestAnimationFrame(()=>{hw.scrollLeft=hw.scrollWidth;});
+  const hw=document.querySelector(".hmw");if(hw){requestAnimationFrame(()=>{hw.scrollLeft=hw.scrollWidth;});
+    hw.addEventListener("click",e=>{const td=e.target.closest("td[data-t]");if(!td)return;hw.querySelectorAll("td.pick").forEach(x=>x.classList.remove("pick"));td.classList.add("pick");document.querySelector(".hmr").textContent=td.dataset.t;});}
   document.title="분기 실적 현황판 · 투자하는 베어곰";
 }
 
