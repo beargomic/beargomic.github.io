@@ -161,6 +161,18 @@ def rev_row(rows):
     return None
 
 
+# 영업활동현금흐름. 현금흐름표는 보고서마다 사업연도 첫날부터의 누적값만 공시한다.
+CF_IDS = {"ifrs-full_CashFlowsFromUsedInOperatingActivities"}
+CF_NAMES = {"영업활동현금흐름", "영업활동으로인한현금흐름", "영업활동순현금흐름"}
+PREV_RC = {"11012": "11013", "11014": "11012", "11011": "11014"}
+
+
+def cf_row(rows):
+    cf = [r for r in rows if r.get("sj_div") == "CF"]
+    return next((r for r in cf if r.get("account_id") in CF_IDS), None) \
+        or next((r for r in cf if re.sub(r"^[IVXⅠ-Ⅹ]+\.\s*", "", (r.get("account_nm") or "").strip()).replace(" ", "") in CF_NAMES), None)
+
+
 # ---------- 손익 흐름도(flows.json) ----------
 # 회사 화면의 손익 흐름 그림과 영업외손익 내역 표에 쓰는 항목. 값은 (당기 금액, 누적 금액).
 FLOW_IDS = {
@@ -281,6 +293,9 @@ def collect(corps, years):
                 continue
             rows = d.get("list", [])
             rec["fl"] = flow_items(rows)
+            cr = cf_row(rows)
+            if cr:
+                rec["cf"] = num(cr.get("thstrm_amount"))
             o = owner_row(rows)
             if o:
                 rec["ow"] = (num(o.get("thstrm_amount")), num(o.get("thstrm_add_amount")))
@@ -298,6 +313,7 @@ def collect(corps, years):
 def quarters(c, recs):
     fye = c["fye"]
     out = {}
+    by_end = {end_of(r["dt"]): (rc, r) for (y, rc), r in recs.items() if end_of(r["dt"])}
     for (y, rc), rec in recs.items():
         end = end_of(rec["dt"])
         if not end:
@@ -311,6 +327,15 @@ def quarters(c, recs):
             else:  # 4분기 = 연간 - 3분기 누적
                 q3 = recs.get((y, "11014"), {}).get(k)
                 q[k] = (v[0] - q3[1]) if (v and v[0] is not None and q3 and q3[1] is not None) else None
+        # 영업활동현금흐름 3개월 값 = 이번 보고서 누적 - 서른 달 전에 끝난 직전 보고서 누적.
+        # 직전 보고서는 기간 끝달로 찾는다(9월 결산 회사는 1분기 보고서의 bsns_year 가 한 해 앞이다).
+        cum = rec.get("cf")
+        if cum is None or rc == "11013":
+            q["cf"] = cum
+        else:
+            prc, p = by_end.get(add_months(end[0], end[1], -3), (None, None))
+            ok = prc == PREV_RC[rc] and p.get("cf") is not None and p.get("fs") == rec["fs"]
+            q["cf"] = cum - p["cf"] if ok else None
         out[(q["y"], q["m"])] = q
     qs = []
     for key in sorted(out):
@@ -320,7 +345,7 @@ def quarters(c, recs):
         row = {"y": y, "m": m, "cal": f"{y % 100:02d}.{(m + 2) // 3}Q", "fqn": q["fqn"],
                "fq": None if fye == 12 else f"{fy}년 {q['fqn']}Q",
                "rcept": q["rcept"], "fs": q["fs"]}
-        for k in ("rv", "op", "ni", "pt", "ow"):
+        for k in ("rv", "op", "ni", "pt", "ow", "cf"):
             row[k] = eok(q[k])
         qs.append(row)
     idx = {(q["y"], q["m"]): q for q in qs}

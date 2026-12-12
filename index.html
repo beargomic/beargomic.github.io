@@ -197,9 +197,58 @@ a{color:inherit}
   .dx .grid2{grid-template-columns:1fr}
   .sec{padding:var(--s4)}
 }
+/* v0.9 추가: 첫 화면 화살표 플롯·히트맵, 회사 화면 순이익 vs 영업활동현금흐름 */
+.blk{background:var(--canvas);border:1px solid var(--hairline);border-radius:var(--r);padding:20px 24px 18px;margin:0 0 18px}
+.blk h2{font-size:18px;margin:0 0 4px;letter-spacing:-.3px}
+.blk .lead{font-size:13px;color:var(--text-mute);margin:0 0 14px;line-height:1.55}
+.blk .src{font-size:11px;color:var(--text-mute);margin-top:12px;line-height:1.55}
+.up-t{color:var(--indigo)}.down-t{color:var(--danger-fg)}
+.ar{display:grid;grid-template-columns:120px 1fr 132px;align-items:center;gap:12px;font-size:13px;text-decoration:none;padding:3px 4px;margin:0 -4px;border-radius:4px}
+a.ar:hover{background:var(--surface)}
+.ar .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ar .t{position:relative;height:20px}
+.ar.ax .t{height:16px}
+.ar.ax .tl{position:absolute;top:0;font-size:11px;color:var(--text-mute);transform:translateX(-50%);white-space:nowrap}
+.ar .g{position:absolute;top:0;bottom:0;width:1px;background:var(--hairline)}
+.ar .g.z{background:var(--hairline-hi)}
+.ar .ln{position:absolute;top:50%;height:2px;margin-top:-1px;background:currentColor}
+.ar .st{position:absolute;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--canvas);border:2px solid var(--hairline-hi)}
+.ar .hd{position:absolute;top:50%;width:0;height:0;margin-top:-5px;border-top:5px solid transparent;border-bottom:5px solid transparent}
+.ar .hd.r{border-left:9px solid currentColor;margin-left:-9px}
+.ar .hd.l{border-right:9px solid currentColor}
+.ar .v{text-align:right;font-size:12px;line-height:1.3;white-space:nowrap}
+.ar .v b{font-size:14px;color:var(--text)}.ar .v b.neg{color:var(--danger-fg)}
+.ar .v small{display:block;color:var(--text-mute);font-size:11px}
+.ar .v .dl{margin-left:4px}.ar>*{min-width:0}
+.hmw{overflow-x:auto}
+.hm{border-collapse:separate;border-spacing:2px;width:100%;min-width:660px;font-size:12px}
+.hm thead th{font-weight:500;color:var(--text-mute);font-size:11px;padding:0 0 4px;text-align:center;white-space:nowrap}
+.hm thead th.last{color:var(--text);font-weight:700}
+.hm th[scope=row],.hm thead th:first-child{text-align:left;font-weight:500;white-space:nowrap;padding:0 8px 0 0;position:sticky;left:0;background:var(--canvas);z-index:1}
+.hm th[scope=row] a{text-decoration:none}.hm th[scope=row] a:hover{text-decoration:underline}
+.hm td{position:relative;height:28px;min-width:44px;text-align:center;border-radius:3px;color:var(--text);font-weight:600;white-space:nowrap}
+.hm td.on{color:#fff}
+.hm td.na{background:var(--surface)}
+.hlg{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--text-mute);margin-top:10px}
+.hlg i{display:inline-block;width:22px;height:12px;border-radius:2px}
+.cfx .cfr{font-size:13px;color:var(--text-mute);min-height:20px;margin:0 0 6px}
+.cfx .cfr b,.cfx .lead b{color:var(--text)}.cfx b.neg,.cfx .lead b.neg{color:var(--danger-fg)}
+.clg{display:flex;gap:14px;font-size:12px;color:var(--text-mute);margin:0 0 6px}
+.clg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.cfc{position:relative;touch-action:pan-y;cursor:crosshair}
+.cfc svg{display:block;width:100%;height:auto;overflow:visible}
+.cfc text{font-family:var(--font);font-size:var(--fs-4);fill:var(--text-mute)}
+.cfc text.selq{fill:var(--text);font-weight:var(--w-strong)}
+@media (max-width:860px){
+  .blk{padding:16px 16px 14px}
+  .ar{grid-template-columns:76px 1fr 92px;gap:8px;font-size:12px}
+  .ar .v b{font-size:13px}
+  .ar .v .dl{display:block;margin-left:0}
+  .ar.ax .tl.mn{display:none}
+}
 </style></head><body>
 <div class="wrap">
-  <div class="brand"><i></i>투자하는 베어곰 · 실적 현황판 (v0.8)</div>
+  <div class="brand"><i></i>투자하는 베어곰 · 실적 현황판 (v0.9)</div>
   <main id="app"></main>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
@@ -337,7 +386,57 @@ function mountHero(c){
   hc._draw=draw;draw(true);
 }
 
-
+/* ---------- v0.9 순이익 vs 영업활동현금흐름 짝 막대 ---------- */
+const CF={sel:null,pin:false};
+const niCfLabel=c=>last(c).fs==="별도"?"순이익":"순이익(연결)";
+function cfSvg(s,sel,w){
+  const vals=s.flatMap(p=>[p.x.ni,p.x.cf]).filter(v=>v!=null);
+  const n=s.length,H=w<520?200:230,T=14,B=44,R=48,pw=w-R;
+  const tk=ticks(Math.min(0,...vals),Math.max(0,...vals)),mn=tk[0],mx=tk[tk.length-1];
+  const Y=v=>T+(mx-v)/((mx-mn)||1)*(H-T-B),colW=pw/n,cx=i=>colW*(i+.5),y0=Y(0),bw=Math.max(3,Math.min(14,colW*.3));
+  let g=`<rect x="${sel*colW}" y="${T-8}" width="${colW}" height="${H-B-T+8}" fill="${tok("--surface")}"/>`;
+  tk.forEach(t=>{g+=`<line x1="0" x2="${pw}" y1="${Y(t)}" y2="${Y(t)}" stroke="${t===0?tok("--hairline-hi"):tok("--hairline")}" stroke-width="1" ${t===0?"":'stroke-dasharray="2 4"'}/>`+
+    `<text x="${w}" y="${Y(t)+4}" text-anchor="end">${t.toLocaleString("ko-KR")}</text>`;});
+  const bar=(v,x,col)=>{if(v==null)return"";const top=Math.min(Y(v),y0),h=Math.max(1.5,Math.abs(Y(v)-y0));return`<rect x="${x}" y="${top}" width="${bw}" height="${h}" rx="1.5" fill="${col}"/>`;};
+  s.forEach((p,i)=>{g+=bar(p.x.ni,cx(i)-bw-1,tok("--neutral-bd"))+bar(p.x.cf,cx(i)+1,tok("--indigo"));});
+  s.forEach((p,i)=>{if(colW<22&&p.x.m!==3&&i!==n-1&&i!==sel)return;g+=`<text class="${i===sel?"selq":""}" x="${cx(i)}" y="${H-B+17}" text-anchor="middle">${qn(p.x.m)}</text>`;});
+  let st=0;for(let i=1;i<=n;i++){if(i===n||s[i].x.y!==s[st].x.y){const len=i-st,mid=(cx(st)+cx(i-1))/2;
+    g+=`<text x="${mid}" y="${H-B+35}" text-anchor="middle">${len*colW>=46?s[st].x.y+"년":"'"+String(s[st].x.y).slice(2)}</text>`;
+    if(i<n)g+=`<line x1="${colW*i}" x2="${colW*i}" y1="${H-B+4}" y2="${H-4}" stroke="${tok("--hairline")}"/>`;st=i;}}
+  s.forEach((p,i)=>{g+=`<rect class="hit" data-i="${i}" x="${i*colW}" y="0" width="${colW}" height="${H}" fill="transparent"/>`;});
+  return`<svg viewBox="0 0 ${w} ${H}" aria-hidden="true">${g}</svg>`;
+}
+function cfHtml(c){
+  if(!c.q.some(x=>x.cf!=null))return"";
+  /* 최근 4개 분기가 이어지고 두 값이 다 있을 때만 합계 문장 */
+  const l4=c.q.slice(-4);let lead="";
+  if(l4.length===4&&l4.every((x,i)=>x.ni!=null&&x.cf!=null&&(i===0||qkey(x)-qkey(l4[i-1])===3))){
+    const sn=r1(l4.reduce((t,x)=>t+x.ni,0)),sc=r1(l4.reduce((t,x)=>t+x.cf,0));
+    lead=`최근 4개 분기 합계 ${niCfLabel(c)} <b class="nw${neg(sn)}">${f1(sn)}억원</b>, 영업활동현금흐름 <b class="nw${neg(sc)}">${f1(sc)}억원</b>.`;}
+  return`<section class="sec cfx" aria-labelledby="cfh"><h3 id="cfh">순이익과 영업활동현금흐름</h3>
+    <p class="lead">${lead||"분기별 3개월 값."}</p>
+    <div class="clg"><span><i style="background:var(--neutral-bd)"></i>${niCfLabel(c)}</span><span><i style="background:var(--indigo)"></i>영업활동현금흐름</span></div>
+    <div class="cfr" aria-live="polite"></div><div class="cfc" tabindex="0" role="img"></div>
+    <p class="hnote">현금흐름표는 사업연도 처음부터의 누적으로 공시돼, 직전 보고서 누적을 빼 3개월 값으로 바꿨습니다. 순이익은 현금흐름표와 같은 ${last(c).fs||"연결"} 기준입니다. 차트를 훑거나 눌러 그 분기 숫자를 봅니다.</p></section>`;
+}
+const qkey=x=>x.y*12+x.m;
+function mountCf(c){
+  const box=document.querySelector(".cfx");if(!box)return;const cc=box.querySelector(".cfc"),rd=box.querySelector(".cfr");
+  const s=c.q.map(x=>({x}));CF.sel=null;CF.pin=false;
+  const draw=()=>{const i=CF.sel==null?s.length-1:CF.sel,x=s[i].x;
+    const b=v=>v==null?"-":`<b class="nw${neg(v)}">${f1(v)}억원</b>`;
+    rd.innerHTML=`${qlab(x)}${x.fq?` (회계 ${x.fq})`:""} · ${niCfLabel(c)} ${b(x.ni)} · 영업활동현금흐름 ${b(x.cf)}`;
+    cc.innerHTML=cfSvg(s,i,Math.max(260,cc.clientWidth));
+    cc.setAttribute("aria-label",`${niCfLabel(c)}과 영업활동현금흐름 분기별 차트. ${s.map(o=>`${qlab(o.x)} ${f1(o.x.ni)} / ${f1(o.x.cf)}`).join(", ")}`);};
+  const setSel=i=>{if(i===CF.sel)return;CF.sel=i;draw();};
+  cc.addEventListener("pointermove",e=>{if(CF.pin&&e.pointerType!=="mouse")return;const t=e.target.closest(".hit");if(t)setSel(+t.dataset.i);});
+  cc.addEventListener("pointerleave",()=>{if(!CF.pin)setSel(null);});
+  cc.addEventListener("click",e=>{const t=e.target.closest(".hit");if(t){CF.pin=true;CF.sel=null;setSel(+t.dataset.i);}});
+  cc.addEventListener("keydown",e=>{const n=s.length;let i=CF.sel==null?n-1:CF.sel;
+    if(e.key==="ArrowLeft")i=Math.max(0,i-1);else if(e.key==="ArrowRight")i=Math.min(n-1,i+1);else if(e.key==="Home")i=0;else if(e.key==="End"||e.key==="Escape")i=n-1;else return;
+    e.preventDefault();CF.pin=true;CF.sel=null;setSel(i);});
+  cc._draw=draw;draw();
+}
 
 function detailsHtml(c){
   if(!D.asof)return"";TODAY=new Date(D.asof+"T00:00:00");
@@ -345,7 +444,7 @@ function detailsHtml(c){
   const L=last(c),s=c.q;
   const tabs=MET.map(([k])=>{const ser=hSeries(c,k,"q"),j=ser.length-1,v=ser[j].v,dl=deltas(ser,j,k);
     return`<button type="button" class="mt" role="tab" data-k="${k}" aria-selected="${HS.k===k}" tabindex="${HS.k===k?0:-1}"><span class="n">${mName(c,k)}</span><span class="v${neg(v)}">${k==="mg"?(v==null?"계산 안 함":v.toFixed(1)+"%"):f1(v)}</span><span class="d ${dl.yoy.c}">${dl.yoy.t}</span></button>`;}).join("");
-  const rows=[["매출",x=>x.rv,f1],["영업이익",x=>x.op,f1],["영업이익률",x=>margin(x.op,x.rv),pm],["영업외손익",x=>x.pt!=null&&x.op!=null?r1(x.pt-x.op):null,f1],["순이익(연결)",x=>x.ni,f1],...(c.niKey==="ow"?[["지배주주 순이익",x=>x.ow,f1]]:[])];
+  const rows=[["매출",x=>x.rv,f1],["영업이익",x=>x.op,f1],["영업이익률",x=>margin(x.op,x.rv),pm],["영업외손익",x=>x.pt!=null&&x.op!=null?r1(x.pt-x.op):null,f1],["순이익(연결)",x=>x.ni,f1],...(c.niKey==="ow"?[["지배주주 순이익",x=>x.ow,f1]]:[]),...(c.q.some(x=>x.cf!=null)?[["영업활동현금흐름",x=>x.cf,f1]]:[])];
   const qt=`<div class="qwrap" tabindex="0" role="region" aria-label="분기 표, 가로로 밀어 볼 수 있음"><table class="qt"><caption class="sr">${esc(c.name)} 분기 실적 표. 단위 억원</caption><thead><tr><th scope="col">억원</th>${s.map((x,k)=>`<th scope="col" class="${k===s.length-1?"last":""}">${String(x.y).slice(2)}.${qn(x.m)}${x.fq?`<br><span class="mute">(${x.fq})</span>`:""}</th>`).join("")}</tr></thead><tbody>${rows.map(([k,fn,fm])=>`<tr><th scope="row">${k}</th>${s.map((x,j)=>{const v=fn(x);return`<td class="${j===s.length-1?"last":""}${neg(v)}">${fm(v)}</td>`}).join("")}</tr>`).join("")}<tr><th scope="row">공시 원문</th>${s.map((x,j)=>`<td class="${j===s.length-1?"last":""}">${x.rcept?`<a target="_blank" rel="noopener" href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${x.rcept}">${x.fs}</a>`:"-"}</td>`).join("")}</tr></tbody></table></div>`;
   const newer=c.newer.length?`<p class="small">정기보고서 뒤에 나온 실적 공시가 있습니다. 위 그림과 표에는 아직 반영되지 않았습니다: ${c.newer.map(x=>`<a target="_blank" rel="noopener" href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${x.no}">${x.dt.slice(4,6)}/${x.dt.slice(6)} ${esc(x.nm)}</a>`).join(", ")}</p>`:"";
   return`<div class="dx">
@@ -356,6 +455,7 @@ function detailsHtml(c){
       <div class="hmode" role="group" aria-label="보기 방식"><button type="button" data-m="q" aria-pressed="${HS.mode==="q"}">분기</button><button type="button" data-m="ttm" aria-pressed="${HS.mode==="ttm"}">최근 4개 분기 합계</button></div></div>
       <div class="hc" tabindex="0" role="img"></div><p class="hnote"></p></div>
   </section>
+  ${cfHtml(c)}
   <div class="grid2">
   <section class="sec" aria-labelledby="h3s"><h3 id="h3s">분기 표</h3><p class="lead">단위 억원. 맨 아래 줄을 누르면 그 분기 공시 원문이 열립니다.</p>${qt}</section>
   <section class="sec facts" aria-labelledby="h2s"><h3 id="h2s">다음 보고서와 최근 공시</h3>
@@ -364,7 +464,7 @@ function detailsHtml(c){
     ${c.fye!==12?`<p class="small mute gap">${c.fye}월 결산 회사라 분기는 달력 기준으로 적고 괄호 안에 회사 회계 기준을 붙였습니다.</p>`:""}</section>
   </div></div>`;
 }
-function mountDetails(c){HS.sel=null;HS.pin=false;mountHero(c);const qw=document.querySelector(".qwrap");if(qw)requestAnimationFrame(()=>{qw.scrollLeft=qw.scrollWidth;});}
+function mountDetails(c){HS.sel=null;HS.pin=false;mountHero(c);mountCf(c);const qw=document.querySelector(".qwrap");if(qw)requestAnimationFrame(()=>{qw.scrollLeft=qw.scrollWidth;});}
 return{detailsHtml,mountDetails};
 })();
 /* ---------- 한 분기를 숫자 묶음으로 ---------- */
@@ -488,6 +588,49 @@ function sankey(m,w,unit){
   return{svg:`<svg viewBox="0 0 ${w} ${H}" role="img" aria-label="돈의 흐름: ${esc(aria)}">${g}</svg>`,legend};
 }
 
+/* ---------- 첫 화면 v0.9: 영업이익률 화살표 플롯, 분기 매출 증감 히트맵 ---------- */
+const qk=x=>x.y*12+x.m;
+const qkLab=k=>{const y=Math.floor((k-1)/12);return`${String(y).slice(2)}.${qn(k-y*12)}Q`;};
+const mgOf=(o,r)=>o!=null&&r!=null&&r>0?o/r*100:null;
+const yoyRv=x=>x&&x.prev&&x.prev.rv>0&&x.rv>0?(x.rv/x.prev.rv-1)*100:null;
+function niceTicks(mn,mx){const rg=(mx-mn)||1,st=[5,10,20,25,50,100,200].find(s=>rg/s<=6)||500;const out=[];for(let t=Math.floor(mn/st)*st;t<=Math.ceil(mx/st)*st+1e-9;t+=st)out.push(t);return out;}
+function arrowHtml(){
+  const rows=D.corps.map(c=>{const L=last(c),P=L.prev||{};return{c,a:mgOf(P.op,P.rv),b:mgOf(L.op,L.rv)};}).filter(r=>r.a!=null&&r.b!=null).sort((x,y)=>y.b-x.b);
+  if(!rows.length)return"";
+  const na=D.corps.filter(c=>!rows.some(r=>r.c===c)).map(c=>c.name);
+  const tk=niceTicks(Math.min(0,...rows.flatMap(r=>[r.a,r.b])),Math.max(0,...rows.flatMap(r=>[r.a,r.b]))),lo=tk[0],hi=tk[tk.length-1],X=v=>(v-lo)/(hi-lo)*100;
+  const grid=tk.map(t=>`<span class="g${t===0?" z":""}" style="left:${X(t)}%"></span>`).join("");
+  const up=rows.filter(r=>r.b>r.a).length,dn=rows.filter(r=>r.b<r.a).length;
+  const body=rows.map(r=>{const u=r.b>=r.a,cl=u?"up-t":"down-t",d=Math.abs(r.b-r.a);
+    const arrow=d<.3?"":`<span class="ln ${cl}" style="left:${Math.min(X(r.a),X(r.b))}%;width:${Math.abs(X(r.b)-X(r.a))}%"></span><span class="hd ${u?"r":"l"} ${cl}" style="left:${X(r.b)}%"></span>`;
+    return`<a class="ar" href="#/${r.c.stock}"><span class="n">${esc(r.c.name)}</span><span class="t">${grid}${arrow}<span class="st" style="left:${X(r.a)}%"></span></span><span class="v"><b class="${r.b<0?"neg":""}">${r.b.toFixed(1)}%</b><span class="dl ${cl}">${u?"▲":"▼"}${d.toFixed(1)}%p</span><small>작년 ${r.a.toFixed(1)}%</small></span></a>`;}).join("");
+  const ax=`<div class="ar ax" aria-hidden="true"><span></span><span class="t">${tk.map(t=>`<span class="tl${t===0||t===lo||(t===hi&&X(hi)-X(0)>=25)?"":" mn"}" style="left:${X(t)}%">${t}%</span>`).join("")}</span><span></span></div>`;
+  return`<section class="blk" aria-labelledby="arh"><h2 id="arh">영업이익률, 작년 같은 분기와 비교</h2>
+    <p class="lead">오른 곳 ${up}곳, 내린 곳 ${dn}곳. 동그라미가 작년 같은 분기, 화살표 끝이 최근 분기입니다.</p>
+    ${ax}${body}
+    <div class="src">영업이익률 = 영업이익 ÷ 매출, 분기 3개월 기준. 최근 분기 영업이익률 순서.${na.length?` ${na.map(esc).join(", ")}는 매출(영업수익)이 0 이하인 분기가 있어 빼습니다.`:""}</div></section>`;
+}
+/* 색은 토큰 --indigo(#533AFD) 증가, --danger-fg(#A81243) 감소. ±50% 부터 같은 진하기 */
+const heatBg=p=>{const a=.1+.75*Math.min(Math.abs(p)/50,1);return{bg:p>=0?`rgba(83,58,253,${a.toFixed(2)})`:`rgba(168,18,67,${a.toFixed(2)})`,on:a>=.5};};
+function heatHtml(){
+  const keys=[...new Set(D.corps.flatMap(c=>c.q.filter(x=>yoyRv(x)!=null).map(qk)))].sort((a,b)=>a-b).slice(-12);
+  if(!keys.length)return"";
+  const lastK=keys[keys.length-1];
+  const cell=(c,x)=>{const p=yoyRv(x);
+    if(p==null)return`<td class="na" title="${esc(c.name)} ${x?qkLab(qk(x))+" 비교 안 함":"자료 없음"}"><span class="sr">없음</span></td>`;
+    const h=heatBg(p),a=Math.abs(p),txt=a<.5?"0":(p>0?"▲":"▼")+(a>=999.5?"999+":Math.round(a));
+    return`<td class="${h.on?"on":""}" style="background:${h.bg}" title="${esc(c.name)} ${qkLab(qk(x))} 매출 ${f1(x.rv)}억원, 작년 같은 분기 ${f1(x.prev.rv)}억원 (${p>=0?"▲":"▼"}${a.toFixed(1)}%)">${txt}</td>`;};
+  const body=D.corps.map(c=>{const by=new Map(c.q.map(x=>[qk(x),x]));return`<tr><th scope="row"><a href="#/${c.stock}">${esc(c.name)}</a></th>${keys.map(k=>cell(c,by.get(k))).join("")}</tr>`;}).join("");
+  const lat=D.corps.map(c=>yoyRv(last(c))).filter(v=>v!=null),up=lat.filter(v=>v>0).length,dn=lat.filter(v=>v<0).length;
+  const sw=[-50,-25,25,50].map(p=>`<i style="background:${heatBg(p).bg}"></i>`);
+  return`<section class="blk" aria-labelledby="hmh"><h2 id="hmh">분기 매출, 작년 같은 분기 대비 증감률</h2>
+    <p class="lead">최근 분기 매출이 작년보다 늘어난 곳 ${up}곳, 줄어든 곳 ${dn}곳. 숫자는 %, PC에서는 칸에 마우스를 올리면 매출 금액이 나옵니다.</p>
+    <div class="hmw" tabindex="0" role="region" aria-label="분기 매출 증감률 표, 가로로 밀어 볼 수 있음"><table class="hm"><caption class="sr">종목별 분기 매출의 작년 같은 분기 대비 증감률(%)</caption>
+    <thead><tr><th scope="col">종목</th>${keys.map(k=>`<th scope="col" class="${k===lastK?"last":""}">${qkLab(k)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>
+    <div class="hlg" aria-hidden="true"><span>감소</span>${sw[0]}${sw[1]}<span>0</span>${sw[2]}${sw[3]}<span>증가 (±50% 이상은 같은 진하기)</span></div>
+    <div class="src">자료: DART 정기보고서. 분기는 3개월 값, 4분기는 연간에서 3분기 누적을 빼 계산. 빈 칸은 아직 공시 전이거나, 비교할 작년 분기가 없거나, 매출(영업수익)이 0 이하인 분기. 9월 결산인 한스바이오메드는 달력 분기에 맞췄습니다.</div></section>`;
+}
+
 /* ---------- 화면: 시즌 첫 화면 ---------- */
 function viewHome(){
   const ms=D.corps.map(model);
@@ -506,8 +649,10 @@ function viewHome(){
     <h1 id="st">${sq}<br><em>순이익률</em> 순위</h1><p class="dek">매출 대비 순이익 비율(지배주주 기준). 흑자 ${pos}곳, 적자 ${ok.length-pos}곳.</p>
     <div class="rank">${rows}</div>
     <div class="src">자료: DART 분기보고서 연결 손익계산서, 3개월 기준. 순이익률 = 지배주주 순이익(비지배지분이 없으면 순이익) ÷ 매출. 미래에셋벤처투자는 영업수익이 마이너스라 제외.</div></section>
+  ${arrowHtml()}${heatHtml()}
   <div class="feedh"><h2>종목별</h2><span>종목을 누르면 손익계산서 그림</span></div>
   <div class="grid">${cards}</div>`;
+  const hw=document.querySelector(".hmw");if(hw)requestAnimationFrame(()=>{hw.scrollLeft=hw.scrollWidth;});
   document.title="분기 실적 현황판 · 투자하는 베어곰";
 }
 
@@ -542,7 +687,7 @@ function viewDetail(code){
       const url=await htmlToImage.toPng(el,{pixelRatio:1.2,backgroundColor:tok("--ink")});el.classList.remove("exporting");draw();const a=document.createElement("a");a.href=url;a.download=`beargom_${c.stock}_${L.y}Q${qn(L.m)}.png`;a.click();}
     catch(e){el.classList.remove("exporting");draw();alert("이미지 저장에 실패했습니다.");}});
   V6.mountDetails(c);
-  window._redraw=()=>{draw();const hc=document.querySelector(".hc");if(hc&&hc._draw)hc._draw(false);};
+  window._redraw=()=>{draw();const hc=document.querySelector(".hc");if(hc&&hc._draw)hc._draw(false);const cc=document.querySelector(".cfc");if(cc&&cc._draw)cc._draw();};
 }
 const app=document.getElementById("app");
 function route(){const h=location.hash.replace(/^#\/?/,"");if(/^\d{6}$/.test(h))viewDetail(h);else viewHome();scrollTo(0,0);}
