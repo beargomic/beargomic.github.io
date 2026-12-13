@@ -287,6 +287,21 @@ a.ar:hover{background:var(--surface)}
   .poster:not(.exporting) .ph .bm{display:none}
 }
 @media (max-width:380px){.qt th,.qt td{padding:7px 3px}}
+/* v0.9.3 블로그 「다음에 볼 것」 */
+.wx .lead a{color:var(--text)}
+.wo{list-style:none;margin:10px 0 0;padding:0;counter-reset:w}
+.wi{counter-increment:w;border-top:1px solid var(--hairline);padding:12px 0 12px 30px;position:relative}
+.wi:first-child{border-top:0}
+.wi::before{content:counter(w);position:absolute;left:0;top:12px;width:20px;height:20px;border-radius:50%;border:1px solid var(--indigo);color:var(--indigo);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.wh{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.wh b{font-size:15px;color:var(--text)}
+.wk{font-size:11px;color:var(--text-mute);border:1px solid var(--hairline);border-radius:4px;padding:1px 6px;white-space:nowrap}
+.wk-auto{color:var(--indigo);border-color:var(--indigo)}
+.wl{list-style:none;margin:6px 0 0;padding:0;font-size:13px;line-height:1.6}
+.wl li{display:grid;grid-template-columns:auto 1fr auto;gap:8px;color:var(--text)}
+.wl li.wp{display:block;color:var(--text-mute)}
+.wq{color:var(--text-mute);min-width:56px;white-space:nowrap}.wt{color:var(--text-mute);font-size:12px;white-space:nowrap}.wt a{color:var(--text-mute)}
+.wn2{font-size:12px;color:var(--text-mute);margin-top:2px}
+@media (max-width:640px){.wi{padding-left:28px}.wl li{grid-template-columns:auto 1fr;column-gap:10px}.wl .wt{grid-column:2;margin-bottom:4px}.wq{min-width:44px}}
 /* v0.9.2 매출채권·재고·현금 카드, 공시 기한 */
 .wcg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .wc{border:1px solid var(--hairline);border-radius:var(--r-card);padding:12px 14px;min-width:0}
@@ -305,7 +320,7 @@ a.ar:hover{background:var(--surface)}
 @media (max-width:640px){.wcg{grid-template-columns:1fr}.spl{font-size:12px}.cr{grid-template-columns:1fr;gap:6px}.cd b{display:inline;margin-right:8px}}
 </style></head><body>
 <div class="wrap">
-  <div class="brand"><i></i>투자하는 베어곰 · 실적 현황판 (v0.9.2)</div>
+  <div class="brand"><i></i>투자하는 베어곰 · 실적 현황판 (v0.9.3)</div>
   <main id="app"></main>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
@@ -787,6 +802,42 @@ function viewHome(){
   document.title="분기 실적 현황판 · 투자하는 베어곰";
 }
 
+/* ---------- v0.9.3 블로그 글 「다음에 볼 것」. 항목 문장은 글 그대로, 숫자는 공시 그대로. 충족·미충족 판단은 하지 않는다 ---------- */
+function watchHtml(c){
+  const w=c.watch;if(!w||!w.items||!w.items.length)return"";
+  const md=s=>{const[y,m,d]=s.split("-").map(Number);return`${y}년 ${m}월 ${d}일`;};
+  const dd=s=>s?`${+s.slice(4,6)}/${+s.slice(6)}`:"";
+  const dart=no=>`https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${no}`;
+  const pct=(a,b)=>a==null||b==null||b<=0?null:a/b*100;
+  const fmt={op:x=>x.op==null?null:`영업이익 ${f1(x.op)}억원`,rv:x=>x.rv==null?null:`매출 ${f1(x.rv)}억원`,
+    opm:x=>{const p=pct(x.op,x.rv);return p==null?null:`영업이익률 ${p.toFixed(1)}%`;},
+    debt:x=>x.debt==null?null:`${f1(x.debt)}억원`,
+    ofsOpm:x=>{const p=pct(x.op,x.rv);return p==null?null:`영업이익률 ${p.toFixed(1)}% (별도 매출 ${f1(x.rv)}억원, 영업이익 ${f1(x.op)}억원)`;},
+    niop:x=>x.op==null?null:`영업이익 ${f1(x.op)}억원 · 순이익 ${f1(x.ow!=null?x.ow:x.ni)}억원`};
+  const fql=x=>c.fye===12||it_corp?"":` (회계 ${Math.floor(((x.m-c.fye+11)%12)/3)+1}Q)`;let it_corp=false;
+  const auto=it=>{it_corp=!!it.corp;
+    const src=it.corp?D.corps.find(z=>z.stock===it.corp):c;if(!src)return"";
+    let ser=it.f==="ofsOpm"?(c.ofs||[]):src.q;const bi=ser.findIndex(x=>x.cal===w.bq);
+    const rows=(bi>=0?ser.slice(bi):ser.slice(-1)).slice(-3).map((x,k)=>({cal:x.cal,m:x.m,v:fmt[it.f](x),tag:k===0&&x.cal===w.bq?"글 기준":"정기보고서",no:x.rcept}));
+    const pre=it.f==="ofsOpm"?null:src.pre;
+    if(pre&&!rows.some(r=>r.cal===pre.cal))rows.push({cal:pre.cal,m:pre.m,v:fmt[it.f](pre),tag:pre.how==="잠정실적"?"잠정실적":"연간 실적 공시에서 계산",no:pre.no,dt:pre.dt});
+    const nx=src.next,last=rows[rows.length-1];
+    const pend=nx&&(!last||last.cal<nx.q)?`<li class="wp">${nx.q} · ${nx.kind} 기한 ${nx.due} (잠정실적 공시가 먼저 나오면 바로 반영)</li>`:"";
+    return`<ul class="wl">${rows.map(r=>`<li><span class="wq">${r.cal}${fql({m:+r.m})}</span><span class="wv2">${r.v??"값 없음"}</span><span class="wt">${r.no?`<a target="_blank" rel="noopener" href="${dart(r.no)}">${r.tag}${r.dt?` ${dd(r.dt)}`:""}</a>`:r.tag}</span></li>`).join("")}${pend}</ul>${it.corp?`<div class="wn2">${esc(src.name)} 숫자입니다. <a href="#/${src.stock}">${esc(src.name)} 화면</a></div>`:""}${it.f==="ofsOpm"?`<div class="wn2">본사(별도 재무제표) 기준입니다.</div>`:""}`;};
+  const body=it=>{
+    if(it.k==="auto")return auto(it);
+    if(it.k==="manual"){const v=it.v||{};const ks=Object.keys(v).filter(k=>k!=="src");
+      return`<ul class="wl">${it.b?`<li><span class="wq">글 기준</span><span class="wv2">${esc(it.b)}</span></li>`:""}${ks.map(k=>`<li><span class="wq">${k}</span><span class="wv2">${esc(v[k])}</span><span class="wt">보고서 본문</span></li>`).join("")}<li class="wp">${c.next?c.next.q+" "+c.next.kind+"가 나오면":"다음 보고서가 나오면"} 본문에서 찾아 넣습니다.</li></ul>`;}
+    if(it.k==="event"){const ev=it.ev||[];
+      return`<ul class="wl">${ev.length?ev.map(e=>`<li><span class="wq">${dd(e.dt)}</span><span class="wv2"><a target="_blank" rel="noopener" href="${dart(e.no)}">${esc(e.nm)}</a></span></li>`).join(""):`<li class="wp">글 이후 관련 공시 없음 (${D.asof} 기준)</li>`}${it.b?`<li><span class="wq">참고</span><span class="wv2">${esc(it.b)}</span></li>`:""}</ul>`;}
+    return`<ul class="wl"><li class="wp">현황판에서 다루지 않는 항목입니다(${esc(it.why||"공시 밖")}).</li></ul>`;};
+  const TAG={auto:"공시 숫자",manual:"보고서 본문",event:"관련 공시",outside:"현황판 밖"};
+  return`<section class="sec wx" aria-labelledby="wxh"><h3 id="wxh">블로그 글에서 정한 다음에 볼 것</h3>
+    <p class="lead"><a target="_blank" rel="noopener" href="https://blog.naver.com/beargomic/${w.logNo}">「${esc(w.title)}」</a>(${md(w.date)}) 끝에 적은 항목입니다. 항목 문장은 글 그대로이고, 옆의 숫자와 공시는 DART 기준으로 매일 갱신합니다.</p>
+    <ol class="wo">${w.items.map(it=>`<li class="wi"><div class="wh"><b>${esc(it.t)}</b><span class="wk wk-${it.k}">${TAG[it.k]}</span></div>${body(it)}</li>`).join("")}</ol>
+    <p class="hnote">기준을 넘었는지는 여기서 판단하지 않습니다. 해석은 다음 실적 글에 씁니다.</p></section>`;
+}
+
 /* ---------- 화면: 회사 포스터 ---------- */
 const ST={unit:"eok"};
 function viewDetail(code){
@@ -802,6 +853,7 @@ function viewDetail(code){
     <div class="pf"><span>자료: DART 분기보고서 ${L.fs||"연결"} 손익계산서, 3개월 기준. 단위 <span id="u">억원</span></span><span class="nw">beargomic.github.io</span></div></article>
   <div class="bar2">${m.ok?`<div class="mode" role="group" aria-label="단위"><button type="button" data-u="eok" aria-pressed="${ST.unit==="eok"}">억원</button><button type="button" data-u="100" aria-pressed="${ST.unit==="100"}">매출 대비 %</button></div>`:"<span></span>"}
     <div style="display:flex;gap:8px;flex-wrap:wrap">${c.blog?`<a class="btn" target="_blank" rel="noopener" href="https://blog.naver.com/beargomic/${c.blog}">베어곰 분석 글</a>`:""}<button type="button" class="btn pri" id="save">이미지로 저장</button></div></div>
+  ${watchHtml(c)}
   ${nxTable(c)}
   ${m.ok?`<p class="small" style="color:var(--text-mute);font-size:13px;line-height:1.6"><span class="pc">왼쪽 매출에서 매출원가, 판관비, 영업외손익, 법인세를 차례로 뺀 것이 오른쪽 끝 순이익입니다.</span><span class="mo">맨 위 매출에서 매출원가, 판관비, 영업외손익, 법인세를 차례로 더하고 뺀 것이 맨 아래 순이익입니다.</span> 보라색은 이익, 빨간색은 손실. 숫자는 DART 공시 기준이고 투자 권유가 아닙니다.</p>`:""}
   ${V6.detailsHtml(c)}`;

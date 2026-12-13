@@ -10,6 +10,8 @@ index.html 을 _site/ 로 복사한다. 표준 라이브러리만 쓴다.
                 DART_CACHE/missing.txt 에 적고 빈 응답으로 처리한다.
 """
 import hashlib
+import html
+import io
 import json
 import os
 import re
@@ -18,6 +20,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+import zipfile
 from datetime import date, datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -72,6 +75,54 @@ def call(endpoint, **params):
             json.dump(data, f, ensure_ascii=False)
     time.sleep(0.12)
     return data
+
+
+def doc_text(no):
+    """공시 원문(document.xml, zip). 표 칸을 ' | ' 로 이은 글자로 돌려준다. 실패하면 빈 문자열."""
+    cpath = os.path.join(CACHE, f"doc_{no}.zip") if CACHE else None
+    raw = None
+    if cpath and os.path.exists(cpath):
+        CALLS["cache"] += 1
+        with open(cpath, "rb") as f:
+            raw = f.read()
+    elif OFFLINE:
+        CALLS["miss"] += 1
+        with open(os.path.join(CACHE, "missing.txt"), "a", encoding="utf-8") as f:
+            f.write(f"document.xml?rcept_no={no}\tdoc_{no}.zip\n")
+        return ""
+    else:
+        if not KEY:
+            return ""
+        url = f"{API}document.xml?{urllib.parse.urlencode({'crtfc_key': KEY, 'rcept_no': no})}"
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(url, timeout=30) as r:
+                    raw = r.read()
+                break
+            except Exception:
+                time.sleep(2 * (attempt + 1))
+        CALLS["net"] += 1
+        time.sleep(0.12)
+        if raw and raw[:2] == b"PK" and cpath:
+            os.makedirs(CACHE, exist_ok=True)
+            with open(cpath, "wb") as f:
+                f.write(raw)
+    if not raw or raw[:2] != b"PK":
+        return ""
+    out = []
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        for n in z.namelist():
+            b = z.read(n)
+            for enc in ("utf-8", "cp949"):
+                try:
+                    t = b.decode(enc)
+                    break
+                except UnicodeDecodeError:
+                    t = ""
+            t = re.sub(r"(?i)<style[\s\S]*?</style>", " ", t)
+            t = html.unescape(re.sub(r"<[^>]+>", " | ", t))
+            out.append(re.sub(r"(\s*\|\s*)+", " | ", t))
+    return " ".join(out)
 
 
 def num(s):
@@ -182,9 +233,22 @@ BS_IDS = {
 }
 
 
+DEBT_NAMES = {"단기차입금", "장기차입금", "유동성장기차입금", "유동성장기부채", "사채", "유동성사채", "단기사채",
+              "전환사채", "유동성전환사채", "교환사채", "신주인수권부사채"}
+
+
 def bs_items(rows):
     bs = [r for r in rows if r.get("sj_div") == "BS"]
     out = {}
+    seen, debt = set(), None  # 차입금·사채 합계(리스부채 제외). 이름이 정확히 같은 줄만 더한다
+    for r in bs:
+        nm = re.sub(r"\s+", "", r.get("account_nm") or "")
+        v = num(r.get("thstrm_amount"))
+        if nm in DEBT_NAMES and v is not None and nm not in seen:
+            seen.add(nm)
+            debt = (debt or 0) + v
+    if debt is not None:
+        out["debt"] = (debt, "sum", "차입금·사채 합계")
     for k, ids in BS_IDS.items():
         for i in ids:  # 앞에 있는 ID 가 먼저. 비유동·장기 계정은 쓰지 않고, 채권은 이름에 매출채권·수취채권이 있는 것만
             r = next((r for r in bs if r.get("account_id") == i and not re.search(r"(비유동|장기)", r.get("account_nm") or "")
@@ -372,7 +436,7 @@ def quarters(c, recs):
             row[k] = eok(q[k])
         for k, (v, i, nm) in q.get("bs", {}).items():
             row[k] = eok(v)
-            if k != "cash":
+            if k not in ("cash", "debt"):
                 row[k + "I"], row[k + "N"] = i, nm
         qs.append(row)
     idx = {(q["y"], q["m"]): q for q in qs}
@@ -383,6 +447,104 @@ def quarters(c, recs):
         pq = idx.get((py, pm))
         q["pq"] = {"rv": pq["rv"], "op": pq["op"]} if pq else None
     return qs
+
+
+def ofs_quarters(c, recs):
+    """별도 재무제표 매출·영업이익 3개월 값(corps.json ofs: true 인 종목만). 4분기 = 연간 - 3분기 누적."""
+    raw = {}
+    for (y, rc), rec in recs.items():
+        if not rec.get("dt"):
+            continue
+        d = call("fnlttSinglAcntAll.json", corp_code=c["corp"], bsns_year=str(y), reprt_code=rc, fs_div="OFS")
+        if d.get("status") != "000":
+            continue
+        rows = d.get("list", [])
+        rv, op = rev_row(rows), op_row(rows)
+        raw[(y, rc)] = {k: (num(r.get("thstrm_amount")), num(r.get("thstrm_add_amount"))) if r else None
+                        for k, r in (("rv", rv), ("op", op))}
+    out = []
+    for (y, rc), v in raw.items():
+        end = end_of(recs[(y, rc)]["dt"])
+        row = {"y": end[0], "m": end[1], "cal": f"{end[0] % 100:02d}.{(end[1] + 2) // 3}Q"}
+        for k in ("rv", "op"):
+            a = v.get(k)
+            if rc != "11011":
+                row[k] = eok(a[0]) if a else None
+            else:
+                q3 = (raw.get((y, "11014")) or {}).get(k)
+                row[k] = eok(a[0] - q3[1]) if (a and a[0] is not None and q3 and q3[1] is not None) else None
+        out.append(row)
+    out.sort(key=lambda r: (r["y"], r["m"]))
+    return out[-8:]
+
+
+PRE_KEYS = (("rv", "매출액"), ("op", "영업이익"), ("ni", "당기순이익"), ("ow", "지배기업 소유주지분 순이익"))
+UNIT = {"원": 1, "천원": 1e3, "백만원": 1e6, "억원": 1e8}
+
+
+def parse_prelim(t):
+    """잠정실적(공정공시)·손익구조 변동 공시 원문에서 숫자를 뽑는다. 원 단위."""
+    def n(s):
+        s = (s or "").replace(",", "").strip()
+        try:
+            return float(s)
+        except ValueError:
+            return None
+    head = t[:3000]
+    if "잠정" in head and "당해실적" in t:
+        p = re.search(r"당기실적 \| (\d{4})-(\d{2})-\d{2} \| ~ \| (\d{4})-(\d{2})-\d{2}", t)
+        u = re.search(r"단위\s*:\s*(백만원|천원|억원|원)", t)
+        if not p or not u:
+            return None
+        out = {"kind": "q", "y": int(p.group(3)), "m": int(p.group(4)),
+               "fs": "CFS" if "연결" in head else "OFS"}
+        for k, lab in PRE_KEYS:
+            mm = re.search(r"\| " + lab + r" \| 당해실적 \| (-?[\d,.]+)", t)
+            out[k] = n(mm.group(1)) * UNIT[u.group(1)] if mm and n(mm.group(1)) is not None else None
+        return out if out["rv"] is not None or out["op"] is not None else None
+    if "손익구조" in head:
+        f = re.search(r"재무제표의 종류 \| (연결|개별|별도)", t)
+        e = re.search(r"종료일 \| (\d{4})-(\d{2})-\d{2}", t)
+        u = re.search(r"변동내용\s*\(단위\s*:\s*(백만원|천원|억원|원)\)", t)
+        if not f or not e:
+            return None
+        mul = UNIT[u.group(1)] if u else 1
+        out = {"kind": "y", "y": int(e.group(1)), "m": int(e.group(2)), "fs": "CFS" if f.group(1) == "연결" else "OFS"}
+        for k, lab in PRE_KEYS[:3]:
+            mm = re.search(r"\| - " + lab + r" \| (-?[\d,.]+)", t)
+            out[k] = n(mm.group(1)) * mul if mm and n(mm.group(1)) is not None else None
+        out["ow"] = None
+        return out if out["rv"] is not None or out["op"] is not None else None
+    return None
+
+
+def prelim(recs, last, newer):
+    """정기보고서 뒤 실적 공시로 다음 분기 3개월 값을 만든다. 연간 공시는 3분기 누적을 빼서 4분기로."""
+    nxt = add_months(last["y"], last["m"], 3)
+    fs = "CFS" if last["fs"] == "연결" else "OFS"
+    by_end = {end_of(r["dt"]): (rc, r) for (y, rc), r in recs.items() if end_of(r["dt"])}
+    for x in sorted(newer, key=lambda x: x["dt"] or "", reverse=True):
+        p = parse_prelim(doc_text(x["no"]))
+        if not p or (p["y"], p["m"]) != nxt or p["fs"] != fs:
+            continue
+        row = {"y": p["y"], "m": p["m"], "cal": f"{p['y'] % 100:02d}.{(p['m'] + 2) // 3}Q",
+               "dt": x["dt"], "no": x["no"], "nm": x["nm"]}
+        if p["kind"] == "q":
+            row["how"] = "잠정실적"
+            for k, _ in PRE_KEYS:
+                row[k] = eok(p[k])
+        else:
+            rc3, r3 = by_end.get(add_months(p["y"], p["m"], -3), (None, None))
+            if rc3 != "11014":
+                continue
+            row["how"] = "연간 실적 공시 - 3분기 누적"
+            for k in ("rv", "op", "ni"):
+                a, c3 = p[k], (r3.get(k) or (None, None))[1]
+                row[k] = eok(a - c3) if a is not None and c3 is not None else None
+            row["ow"] = None
+        if row.get("rv") is not None or row.get("op") is not None:
+            return row
+    return None
 
 
 def ttm(qs):
@@ -416,7 +578,7 @@ NEWER_RE = re.compile(r"(잠정|손익구조)")
 
 
 def disclosures(corp, today):
-    d = call("list.json", corp_code=corp, bgn_de=(today - timedelta(days=90)).strftime("%Y%m%d"),
+    d = call("list.json", corp_code=corp, bgn_de=(today - timedelta(days=150)).strftime("%Y%m%d"),
              end_de=today.strftime("%Y%m%d"), page_count="100")
     if d.get("status") != "000":
         return []
@@ -425,7 +587,21 @@ def disclosures(corp, today):
         nm = re.sub(r"\s+", " ", r.get("report_nm", "")).strip()
         if DISC_RE.search(nm):
             out.append({"nm": nm, "dt": r.get("rcept_dt"), "no": r.get("rcept_no")})
-    return out[:3]
+    return out
+
+
+def watch_events(corp, items, since, today):
+    """글 이후(since 포함) 공시 중 항목별 정규식에 맞는 것."""
+    if not any(i.get("k") == "event" for i in items):
+        return
+    d = call("list.json", corp_code=corp, bgn_de=since.replace("-", ""), end_de=today.strftime("%Y%m%d"), page_count="100")
+    rows = d.get("list", []) if d.get("status") == "000" else []
+    for i in items:
+        if i.get("k") != "event":
+            continue
+        rx = re.compile(i.pop("re"))
+        i["ev"] = [{"nm": re.sub(r"\s+", " ", r.get("report_nm", "")).strip(), "dt": r.get("rcept_dt"), "no": r.get("rcept_no")}
+                   for r in rows if rx.search(r.get("report_nm", ""))][:3]
 
 
 def main():
@@ -433,6 +609,10 @@ def main():
     today = now.date()
     with open(os.path.join(ROOT, "corps.json"), encoding="utf-8") as f:
         corps = json.load(f)["corps"]
+    notes = {}
+    if os.path.exists(os.path.join(ROOT, "notes.json")):
+        with open(os.path.join(ROOT, "notes.json"), encoding="utf-8") as f:
+            notes = json.load(f).get("posts", {})
     years = list(range(today.year - 3, today.year + 1))
     per = collect(corps, years)
     result, flows = [], {}
@@ -445,12 +625,21 @@ def main():
         last = qs[-1]
         base = (last["rcept"] or "")[:8]
         newer = [x for x in disc if (x["dt"] or "") > base and NEWER_RE.search(x["nm"])]
+        pre = prelim(per[c["corp"]], last, newer) if newer else None
+        extra = {"pre": pre} if pre else {}
+        if c.get("ofs"):
+            extra["ofs"] = ofs_quarters(c, per[c["corp"]])
+        ws = notes.get(c["stock"])
+        if ws:
+            w = json.loads(json.dumps(ws[0]))
+            watch_events(c["corp"], w["items"], w["date"], today)
+            extra["watch"] = w
         fl = flow_for(per[c["corp"]], last)
         if fl:
             flows[c["stock"]] = fl
         result.append({**{k: c[k] for k in ("name", "stock", "corp", "fye", "blog")}, "skip": c.get("skip", []),
                        "ttm": ttm(qs), "next": next_report(last, c["fye"]),
-                       "disc": disc, "newer": newer, "q": qs[-12:]})
+                       "disc": disc[:3], "newer": newer, "q": qs[-12:], **extra})
     data = {"asof": today.isoformat(), "updated": now.strftime("%Y-%m-%d %H:%M"), "corps": result}
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, "data.json"), "w", encoding="utf-8") as f:
